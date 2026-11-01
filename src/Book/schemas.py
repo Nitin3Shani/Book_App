@@ -1,18 +1,32 @@
-from pydantic import BaseModel
-from datetime import date
+from pydantic import BaseModel, ConfigDict, Field
+from datetime import date, datetime
+import uuid
+from decimal import Decimal
 
 class BookModel(BaseModel):
-    Id: int
-    Title: str
-    Author: str
-    Publisher: str
-    Publish_date: date
-    Price: float
-    Language: str
+    model_config = ConfigDict(from_attributes=True)
 
+    uid: uuid.UUID
+    title: str
+    author: str
+    publisher: str
+    publish_date: date
+    price: Decimal
+    language: str
+    created_at: datetime
+    updated_at: datetime
+
+class BookCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    author: str = Field(min_length=1, max_length=100)
+    publisher: str = Field(min_length=1, max_length=100)
+    publish_date: date
+    price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    language: str = Field(min_length=1, max_length=50)
+    
 class BookUpdate(BaseModel):
-    Title: str | None = None
-    Author: str | None = None
-    Publisher: str | None = None
-    Price: float | None = None
-    Language: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    author: str | None = Field(default=None, min_length=1, max_length=100)
+    publisher: str | None = Field(default=None, min_length=1, max_length=100)
+    price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    language: str | None = Field(default=None, min_length=1, max_length=50)
