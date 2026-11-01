@@ -1,22 +1,23 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from src.Book.models import Book
 from src.Book.schemas import BookCreate, BookUpdate, BookModel
 
 
 class BookService:
     async def get_all_books(self, session: AsyncSession):
-        statement = select(BookModel).order_by(BookModel.created_at.desc())
+        statement = select(Book).order_by(Book.created_at.desc())
         result = await session.execute(statement)
         return result.scalars().all()
 
     async def get_book(self, book_uid: str, session: AsyncSession):
-        statement = select(BookModel).where(BookModel.uid == book_uid)
+        statement = select(Book).where(Book.uid == book_uid)
         result = await session.execute(statement)
         return result.scalars().first()
 
     async def create_book(self, book_data: BookCreate, session: AsyncSession):
         book_data_dict = book_data.model_dump()
-        new_book = BookModel(**book_data_dict)
+        new_book = Book(**book_data_dict)
         session.add(new_book)
         await session.commit()
         await session.refresh(new_book)

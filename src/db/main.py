@@ -18,5 +18,5 @@ async def init_db():
 AsyncLocalSession = async_sessionmaker(bind= engine, class_= AsyncSession, expire_on_commit= False)
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
-    async with AsyncLocalSession as session:
+    async with AsyncLocalSession() as session:
         yield session
