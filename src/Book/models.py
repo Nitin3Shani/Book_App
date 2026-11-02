@@ -7,10 +7,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 import uuid
 from sqlalchemy import Uuid
 
-
-class Base(DeclarativeBase):
-    pass
-
+from src.config import Base
 
 class Book(Base):
     __tablename__ = "books"
