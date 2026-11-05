@@ -11,7 +11,10 @@ class UserCreateModel(BaseModel):
     first_name: str = Field(max_length=50)
     last_name: str = Field(max_length=50)
 
-
+class UserLoginModel(BaseModel):
+    email: EmailStr = Field(max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    
 class UserModel(BaseModel):
     uid: uuid.UUID
     username: str
