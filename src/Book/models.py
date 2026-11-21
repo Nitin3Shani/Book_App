@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Numeric, String, func
+from sqlalchemy import ForeignKey, Numeric, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 import uuid
@@ -14,6 +14,12 @@ class Book(Base):
 
     uid: Mapped[uuid.UUID] = mapped_column(
         Uuid, primary_key=True, default=uuid.uuid4
+    )
+    user_uid: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.uid", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     author: Mapped[str] = mapped_column(String(100), nullable=False, index=True)

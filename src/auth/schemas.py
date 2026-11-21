@@ -21,6 +21,7 @@ class UserModel(BaseModel):
     email: EmailStr
     first_name: str
     last_name: str
+    role: str
     is_verified: bool
     created_at: datetime
     updated_at: datetime

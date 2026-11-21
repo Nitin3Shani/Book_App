@@ -6,8 +6,11 @@ from src.auth.models import User
 from .schemas import UserCreateModel, UserModel, UserLoginModel
 from .service import UserService
 from .utils import create_token, decode_token, verify_password
+from .dependencies import refresh_token_bearer, access_token_bearer, get_current_user, role_checker
 from src.db.main import get_session
+from src.db.redis_client import add_jti_to_blocklist
 from typing import Annotated
+import datetime
 
 
 auth_router = APIRouter()
@@ -40,10 +43,12 @@ async def login_user(login_data: UserLoginModel, db: Annotated[AsyncSession, Dep
         if password_valid:
             access_token = create_token(
                 user_id= str(user.uid),
+                role = user.role
             )
 
             refresh_token = create_token(
                 user_id= str(user.uid),
+                role = user.role,
                 refresh= True,
             )
 
@@ -62,4 +67,27 @@ async def login_user(login_data: UserLoginModel, db: Annotated[AsyncSession, Dep
     raise HTTPException(
         status_code= status.HTTP_401_UNAUTHORIZED,
         detail= "Invalid Email or Password"
+    )
+
+
+@auth_router.get('/refresh_token')
+async def get_new_access_token(token_details: dict = Depends(refresh_token_bearer)):
+    user_id = token_details["sub"]
+
+    new_access_token = create_token(user_id=user_id)
+
+    return JSONResponse(content={"access_token": new_access_token})
+
+
+@auth_router.get("/me", response_model=UserModel)
+async def get_current_user(user: Annotated[User, Depends(get_current_user)], _:Annotated[bool, Depends(role_checker)]):
+    return user
+
+
+@auth_router.post("/logout")
+async def logout(token_data: dict = Depends(access_token_bearer)):
+    await add_jti_to_blocklist(token_data["jti"])
+    return JSONResponse(
+        content={"message": "Logged out successfully"},
+        status_code=status.HTTP_200_OK,
     )

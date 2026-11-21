@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from .models import User
 from .schemas import UserCreateModel
 from .utils import hash_password, verify_password
@@ -8,6 +10,11 @@ from sqlalchemy import select
 class UserService:
     async def get_user_by_email(self, email: str, session: AsyncSession):
         statement = select(User).where(User.email == email)
+        user = await session.execute(statement)
+        return user.scalars().first()
+
+    async def get_user_by_uid(self, uid: UUID, session: AsyncSession):
+        statement = select(User).where(User.uid == uid)
         user = await session.execute(statement)
         return user.scalars().first()
 
@@ -23,6 +30,7 @@ class UserService:
         new_user = User(
             **user_data_dict,
             password_hash=hash_password(user_data.password),
+            role = "user"
         )
 
         session.add(new_user)

@@ -7,6 +7,7 @@ class BookModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     uid: uuid.UUID
+    user_uid: uuid.UUID | None = None
     title: str
     author: str
     publisher: str
@@ -17,6 +18,7 @@ class BookModel(BaseModel):
     updated_at: datetime
 
 class BookCreate(BaseModel):
+    user_uid: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     author: str = Field(min_length=1, max_length=100)
     publisher: str = Field(min_length=1, max_length=100)
@@ -25,6 +27,7 @@ class BookCreate(BaseModel):
     language: str = Field(min_length=1, max_length=50)
     
 class BookUpdate(BaseModel):
+    user_uid: uuid.UUID | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     author: str | None = Field(default=None, min_length=1, max_length=100)
     publisher: str | None = Field(default=None, min_length=1, max_length=100)

@@ -20,12 +20,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
-def create_token(user_id: int | str, refresh: bool = False,
+def create_token(user_id: int | str, role: str = "user", refresh: bool = False,
                  expiry: timedelta | None = None) -> str:
     now = datetime.now(timezone.utc)
     default = REFRESH_TOKEN_EXPIRE if refresh else ACCESS_TOKEN_EXPIRE
     payload = {
         "sub": str(user_id),
+        "role": role,
         "iat": now,
         "exp": now + (expiry or default),
         "jti": str(uuid.uuid4()),
