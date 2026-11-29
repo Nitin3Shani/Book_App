@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.auth.models import User
-from .schemas import UserCreateModel, UserModel, UserLoginModel
+from src.db.models import User
+from .schemas import UserCreateModel, UserModel, UserLoginModel, UserBooksModel
 from .service import UserService
 from .utils import create_token, decode_token, verify_password
 from .dependencies import refresh_token_bearer, access_token_bearer, get_current_user, role_checker
@@ -79,9 +79,13 @@ async def get_new_access_token(token_details: dict = Depends(refresh_token_beare
     return JSONResponse(content={"access_token": new_access_token})
 
 
-@auth_router.get("/me", response_model=UserModel)
-async def get_current_user(user: Annotated[User, Depends(get_current_user)], _:Annotated[bool, Depends(role_checker)]):
-    return user
+@auth_router.get("/me", response_model=UserBooksModel)
+async def get_current_user(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_session)],
+    _: Annotated[bool, Depends(role_checker)],
+):
+    return await user_service.get_user_with_details(user.uid, db)
 
 
 @auth_router.post("/logout")

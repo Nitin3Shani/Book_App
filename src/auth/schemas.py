@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
-
+from src.Book.schemas import BookModel
+from src.reviews.schema import ReviewModel
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from typing import List
 
 
 class UserCreateModel(BaseModel):
@@ -27,3 +29,8 @@ class UserModel(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class UserBooksModel(UserModel):
+    books: List[BookModel] = Field(default_factory=list)
+    reviews: List[ReviewModel] = Field(default_factory=list)

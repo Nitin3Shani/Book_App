@@ -18,7 +18,6 @@ class BookModel(BaseModel):
     updated_at: datetime
 
 class BookCreate(BaseModel):
-    user_uid: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     author: str = Field(min_length=1, max_length=100)
     publisher: str = Field(min_length=1, max_length=100)

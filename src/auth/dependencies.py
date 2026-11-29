@@ -9,7 +9,7 @@ from src.db.main import get_session
 from .service import UserService
 from .utils import decode_token
 from typing import Annotated, List
-from .models import User
+from src.db.models import User
 
 userservice = UserService()
 

@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import  create_async_engine, AsyncSession, async_sessionmaker
 from src.config import settings
-from src.Book.models import  Base
+from src.config import Base
 
 from collections.abc import AsyncGenerator
 

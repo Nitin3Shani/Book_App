@@ -1,10 +1,11 @@
 from uuid import UUID
 
-from .models import User
+from src.db.models import User
 from .schemas import UserCreateModel
 from .utils import hash_password, verify_password
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 
 class UserService:
@@ -15,6 +16,15 @@ class UserService:
 
     async def get_user_by_uid(self, uid: UUID, session: AsyncSession):
         statement = select(User).where(User.uid == uid)
+        user = await session.execute(statement)
+        return user.scalars().first()
+
+    async def get_user_with_details(self, uid: UUID, session: AsyncSession):
+        statement = (
+            select(User)
+            .options(selectinload(User.books), selectinload(User.reviews))
+            .where(User.uid == uid)
+        )
         user = await session.execute(statement)
         return user.scalars().first()
 
