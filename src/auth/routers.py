@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
-from fastapi.exceptions import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import User
 from .schemas import UserCreateModel, UserModel, UserLoginModel, UserBooksModel
@@ -10,6 +9,7 @@ from .dependencies import refresh_token_bearer, access_token_bearer, get_current
 from src.db.main import get_session
 from src.db.redis_client import add_jti_to_blocklist
 from typing import Annotated
+from src.errors import InvalidCredentials, UserAlreadyExists, UserNotFound
 import datetime
 
 
@@ -23,7 +23,7 @@ async def create_user_account(user_data: UserCreateModel, db: Annotated[AsyncSes
     user_exists = await user_service.user_exists(email= email, session= db)
 
     if user_exists:
-        raise HTTPException(status_code= status.HTTP_409_CONFLICT, detail = "User with email already exists!")
+        raise UserAlreadyExists()
 
     new_user = await user_service.create_user(user_data, db)
 
@@ -37,36 +37,35 @@ async def login_user(login_data: UserLoginModel, db: Annotated[AsyncSession, Dep
 
     user = await user_service.get_user_by_email(email = email, session= db)
 
-    if user is not None:
-        password_valid = verify_password(password, user.password_hash)
+    if user is None:
+        raise UserNotFound()
 
-        if password_valid:
-            access_token = create_token(
-                user_id= str(user.uid),
-                role = user.role
-            )
+    password_valid = verify_password(password, user.password_hash)
 
-            refresh_token = create_token(
-                user_id= str(user.uid),
-                role = user.role,
-                refresh= True,
-            )
+    if not password_valid:
+        raise InvalidCredentials()
 
-            return JSONResponse(
-                content = {
-                    "message": "Login Successfull",
-                    "access_token": access_token,
-                    "refresh_token": refresh_token,
-                    "user": {
-                        "email": user.email,
-                        "uid": str(user.uid)    
-                    }
-                }
-        )
+    access_token = create_token(
+        user_id= str(user.uid),
+        role = user.role
+    )
 
-    raise HTTPException(
-        status_code= status.HTTP_401_UNAUTHORIZED,
-        detail= "Invalid Email or Password"
+    refresh_token = create_token(
+        user_id= str(user.uid),
+        role = user.role,
+        refresh= True,
+    )
+
+    return JSONResponse(
+        content = {
+            "message": "Login Successfull",
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "user": {
+                "email": user.email,
+                "uid": str(user.uid)
+            }
+        }
     )
 
 

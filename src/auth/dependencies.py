@@ -10,40 +10,39 @@ from .service import UserService
 from .utils import decode_token
 from typing import Annotated, List
 from src.db.models import User
+from src.errors import (
+    AccessTokenRequired,
+    InsufficientPermission,
+    InvalidToken,
+    RefreshTokenRequired,
+)
 
 userservice = UserService()
 
 class TokenBearer(HTTPBearer):
     expected_type: str  # set in subclasses
 
-    def __init__(self, auto_error: bool = True):
+    def __init__(self, auto_error: bool = False):
         super().__init__(auto_error=auto_error)
 
     async def __call__(self, request: Request) -> dict:
         creds: HTTPAuthorizationCredentials | None = await super().__call__(request)
 
+        if creds is None:
+            raise InvalidToken()
+
         token_data = decode_token(creds.credentials)
 
         if token_data is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired token",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise InvalidToken()
 
         if token_data.get("type") != self.expected_type:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Provide a {self.expected_type} token",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            if self.expected_type == "access":
+                raise AccessTokenRequired()
+            raise RefreshTokenRequired()
 
         if await token_in_blocklist(token_data["jti"]):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token has been revoked",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise InvalidToken()
         
         return token_data
 
@@ -62,11 +61,7 @@ async def get_current_user(token_details: Annotated[dict, Depends(access_token_b
     try:
         user_id = UUID(token_details["sub"])
     except (KeyError, ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token subject",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise InvalidToken()
 
     user = await userservice.get_user_by_uid(user_id, db)
 
@@ -89,10 +84,7 @@ class RoleChecker:
         if current_user.role in self.allowed_roles:
             return True
 
-        raise HTTPException(
-            status_code= status.HTTP_403_FORBIDDEN,
-            detail= "You are allow to perform this action"
-        )
+        raise InsufficientPermission()
 
         
 role_checker = RoleChecker(['admin', 'user'])

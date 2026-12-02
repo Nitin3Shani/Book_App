@@ -1,10 +1,11 @@
-from fastapi import APIRouter, status, HTTPException, Depends
+from fastapi import APIRouter, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.Book.schemas import BookModel, BookUpdate, BookCreate
 from src.db.main import get_session
 from src.auth.dependencies import AccessTokenBearer, access_token_bearer, refresh_token_bearer, RoleChecker, get_current_user
 from src.Book.service import BookService
 from src.db.models import User
+from src.errors import BookNotFound
 from typing import List, Annotated
 
 book_router = APIRouter()
@@ -37,8 +38,7 @@ async def get_book(book_uid: str, db: Annotated[AsyncSession, Depends(get_sessio
     book = await book_service.get_book(book_uid, db)
     if book:
         return book
-    else:
-        raise HTTPException(status_code= status.HTTP_404_NOT_FOUND, detail="Book Not Found!")
+    raise BookNotFound()
 
 
 @book_router.patch("/{book_uid}", response_model=BookModel, status_code=status.HTTP_200_OK, dependencies=[Depends(roleChecker)])
@@ -46,10 +46,7 @@ async def partial_update_book(book_uid: str, book_update: BookUpdate, db: Annota
     updated_book = await book_service.update_book(book_uid, book_update, db)
 
     if updated_book is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Book not found",
-        )
+        raise BookNotFound()
 
     return updated_book
 
@@ -59,4 +56,4 @@ async def remove_book(book_uid: str, db: Annotated[AsyncSession, Depends(get_ses
     deleted = await book_service.delete_book(book_uid, db)
 
     if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=" Book Not Found!")
+        raise BookNotFound()
