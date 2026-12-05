@@ -1,9 +1,8 @@
 import uuid
 from datetime import datetime, timedelta, timezone
-
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 import jwt
 from pwdlib import PasswordHash
-
 from src.config import settings
 
 password_hash = PasswordHash.recommended()
@@ -45,3 +44,25 @@ def decode_token(token: str) -> dict | None:
         )
     except jwt.PyJWTError:
         return None
+
+
+serializer = URLSafeTimedSerializer(
+    secret_key=settings.JWT_SECRET,
+    salt="email-configuration",
+)
+
+
+EMAIL_VERIFICATION_TOKEN_MAX_AGE_SECONDS = 60 * 60
+
+
+def create_url_safe_token(data: dict) -> str:
+    return serializer.dumps(data)
+
+
+def decode_url_safe_token(token: str) -> dict | None:
+    try:
+        return serializer.loads(token, max_age=EMAIL_VERIFICATION_TOKEN_MAX_AGE_SECONDS)
+    except BadSignature:
+        return None
+
+
