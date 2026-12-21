@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from datetime import date, datetime
 import uuid
 from decimal import Decimal
@@ -32,3 +32,9 @@ class BookUpdate(BaseModel):
     publisher: str | None = Field(default=None, min_length=1, max_length=100)
     price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     language: str | None = Field(default=None, min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def owner_cannot_be_cleared(self):
+        if "user_uid" in self.model_fields_set and self.user_uid is None:
+            raise ValueError("user_uid cannot be null.")
+        return self

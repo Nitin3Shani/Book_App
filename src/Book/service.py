@@ -1,7 +1,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from src.db.models import Book
+from fastapi import HTTPException, status
+from src.db.models import Book, User
 from src.Book.schemas import BookCreate, BookUpdate, BookModel
+from src.errors import InsufficientPermission
 import uuid
 
 
@@ -30,13 +32,38 @@ class BookService:
 
         return new_book
 
-    async def update_book(self, book_uid: str, update_data: BookUpdate, session: AsyncSession):
+    async def update_book(
+        self,
+        book_uid: str,
+        update_data: BookUpdate,
+        session: AsyncSession,
+        *,
+        actor_uid: uuid.UUID,
+        is_admin: bool = False,
+    ):
         book = await self.get_book(book_uid, session)
 
         if book is None:
             return None
 
+        if book.user_uid != actor_uid and not is_admin:
+            raise InsufficientPermission()
+
         update_dict = update_data.model_dump(exclude_unset=True)
+        if "user_uid" in update_dict:
+            owner_uid = update_dict["user_uid"]
+            if owner_uid is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Book owner cannot be cleared.",
+                )
+            owner = await session.get(User, owner_uid)
+            if owner is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Book owner not found",
+                )
+
         for key, value in update_dict.items():
             setattr(book, key, value)
 
@@ -45,11 +72,21 @@ class BookService:
 
         return book
 
-    async def delete_book(self, book_uid: str, session: AsyncSession):
+    async def delete_book(
+        self,
+        book_uid: str,
+        session: AsyncSession,
+        *,
+        actor_uid: uuid.UUID,
+        is_admin: bool = False,
+    ):
         book = await self.get_book(book_uid, session)
 
         if book is None:
             return False
+
+        if book.user_uid != actor_uid and not is_admin:
+            raise InsufficientPermission()
 
         await session.delete(book)
         await session.commit()

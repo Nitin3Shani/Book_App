@@ -42,8 +42,20 @@ async def get_book(book_uid: str, db: Annotated[AsyncSession, Depends(get_sessio
 
 
 @book_router.patch("/{book_uid}", response_model=BookModel, status_code=status.HTTP_200_OK, dependencies=[Depends(roleChecker)])
-async def partial_update_book(book_uid: str, book_update: BookUpdate, db: Annotated[AsyncSession, Depends(get_session)],  token_details: Annotated[dict, Depends(access_token_bearer)]):
-    updated_book = await book_service.update_book(book_uid, book_update, db)
+async def partial_update_book(
+    book_uid: str,
+    book_update: BookUpdate,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    token_details: Annotated[dict, Depends(access_token_bearer)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    updated_book = await book_service.update_book(
+        book_uid,
+        book_update,
+        db,
+        actor_uid=current_user.uid,
+        is_admin=current_user.role == "admin",
+    )
 
     if updated_book is None:
         raise BookNotFound()
@@ -52,8 +64,18 @@ async def partial_update_book(book_uid: str, book_update: BookUpdate, db: Annota
 
 
 @book_router.delete('/{book_uid}', status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(roleChecker)])
-async def remove_book(book_uid: str, db: Annotated[AsyncSession, Depends(get_session)],  token_details: Annotated[dict, Depends(access_token_bearer)]):
-    deleted = await book_service.delete_book(book_uid, db)
+async def remove_book(
+    book_uid: str,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    token_details: Annotated[dict, Depends(access_token_bearer)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    deleted = await book_service.delete_book(
+        book_uid,
+        db,
+        actor_uid=current_user.uid,
+        is_admin=current_user.role == "admin",
+    )
 
     if not deleted:
         raise BookNotFound()
