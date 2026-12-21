@@ -9,8 +9,7 @@ class Settings(BaseSettings):
     JWT_SECRET: str
     JWT_ALGORITHM: str
     DOMAIN: str
-    REDIS_HOST: str = "localhost"
-    REDIS_PORT: int = 6379
+    REDIS_URL: str = "redis://localhost:6379/0"
     MAIL_USERNAME: str = ""
     MAIL_PASSWORD: str = ""
     MAIL_FROM: str = ""
@@ -29,3 +28,7 @@ class Settings(BaseSettings):
     )
 
 settings = Settings()
+
+
+broker_url = settings.REDIS_URL
+result_backend = settings.REDIS_URL

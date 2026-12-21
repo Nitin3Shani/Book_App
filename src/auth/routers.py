@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse
-from fastapi_mail import MessageType
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import User
 from .schemas import (
@@ -21,30 +20,23 @@ from .utils import (
     verify_password,
     hash_password,
 )
+from src.celery_tasks import send_mail
 from .dependencies import refresh_token_bearer, access_token_bearer, get_current_user, role_checker
 from src.db.main import get_session
 from src.db.redis_client import add_jti_to_blocklist
 from typing import Annotated
 from src.errors import InvalidCredentials, InvalidToken, UserAlreadyExists, UserNotFound
-from src.mail import mail, create_message
-
 
 auth_router = APIRouter()
 user_service = UserService()
 
-@auth_router.post("/send_mail")
+@auth_router.post("/send_mail", status_code=status.HTTP_202_ACCEPTED)
 async def sending_mail(emails: EmailModel):
     mails = emails.addresses
-
+    subject = "Welcome to the app"
     html = "<h1> Welcome to the app </h1>"
-    message = create_message(
-        recipients= mails,
-        subject="Welcome",
-        body=html
-    )
-
-    await mail.send_message(message)
-    return {"message": "email sent successfully"}
+    send_mail.delay(mails, subject, html)
+    return {"message": "Email task queued successfully."}
 
 
 @auth_router.post("/signup", status_code=status.HTTP_201_CREATED)
@@ -66,19 +58,17 @@ async def create_user_account(
         {"email": str(new_user.email), "purpose": "email_verification"}
     )
     verification_link = request.url_for("verify_user", token=token)
-    message = create_message(
-        recipients=[str(new_user.email)],
-        subject="Verify your email address",
-        body=(
+    send_mail.delay(
+        [str(new_user.email)],
+        "Verify your email address",
+        (
             "<p>Thanks for creating an account.</p>"
             f'<p><a href="{verification_link}">Verify your email address</a></p>'
         ),
-        subtype=MessageType.html,
     )
-    await mail.send_message(message)
 
     return {
-        "message": "Account created successfully. Check your email to verify your account.",
+        "message": "Account created successfully. A verification email has been queued.",
         "user": UserModel.model_validate(new_user).model_dump(mode="json"),
     }
 
@@ -185,20 +175,18 @@ async def password_reset(
             {"email": str(user.email), "purpose": "password_reset"}
         )
         reset_link = request.url_for("reset_password", token=token)
-        message = create_message(
-            recipients=[str(user.email)],
-            subject="Password reset",
-            body=(
+        send_mail.delay(
+            [str(user.email)],
+            "Password reset",
+            (
                 "<p>Click the link below to reset your password.</p>"
                 f'<p><a href="{reset_link}">Reset your password</a></p>'
             ),
-            subtype=MessageType.html,
         )
-        await mail.send_message(message)
     
     return JSONResponse(
         content={
-            "message": "If an account exists for that email, password reset instructions have been sent."
+            "message": "If an account exists for that email, password reset instructions will be sent."
         },
         status_code=status.HTTP_200_OK,
     )
