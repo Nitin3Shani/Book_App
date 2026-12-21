@@ -21,6 +21,7 @@ from .utils import (
     hash_password,
 )
 from src.celery_tasks import send_mail
+from src.mail import render_email
 from .dependencies import refresh_token_bearer, access_token_bearer, get_current_user, role_checker
 from src.db.main import get_session
 from src.db.redis_client import add_jti_to_blocklist
@@ -33,8 +34,14 @@ user_service = UserService()
 @auth_router.post("/send_mail", status_code=status.HTTP_202_ACCEPTED)
 async def sending_mail(emails: EmailModel):
     mails = emails.addresses
-    subject = "Welcome to the app"
-    html = "<h1> Welcome to the app </h1>"
+    subject = "Welcome to Bookly"
+    html = render_email(
+        preheader="Welcome to Bookly. We're glad you're here.",
+        heading="Welcome to Bookly",
+        greeting_name="there",
+        body_text="Thanks for being part of our community. We're glad you're here.",
+        footer_note="If you were not expecting this email, you can safely ignore it.",
+    )
     send_mail.delay(mails, subject, html)
     return {"message": "Email task queued successfully."}
 
@@ -58,13 +65,25 @@ async def create_user_account(
         {"email": str(new_user.email), "purpose": "email_verification"}
     )
     verification_link = request.url_for("verify_user", token=token)
+    verification_email = render_email(
+        preheader="One quick step to finish setting up your Bookly account.",
+        heading="Verify your email address",
+        greeting_name=new_user.first_name,
+        body_text=(
+            "Thanks for joining Bookly. Confirm your email address to finish "
+            "setting up your account."
+        ),
+        action_label="Verify email address",
+        action_url=str(verification_link),
+        footer_note=(
+            "This link expires in 60 minutes. If you did not create a Bookly "
+            "account, you can safely ignore this email."
+        ),
+    )
     send_mail.delay(
         [str(new_user.email)],
         "Verify your email address",
-        (
-            "<p>Thanks for creating an account.</p>"
-            f'<p><a href="{verification_link}">Verify your email address</a></p>'
-        ),
+        verification_email,
     )
 
     return {
@@ -175,13 +194,26 @@ async def password_reset(
             {"email": str(user.email), "purpose": "password_reset"}
         )
         reset_link = request.url_for("reset_password", token=token)
+        reset_email = render_email(
+            preheader="Use the secure link to reset your Bookly password.",
+            heading="Reset your password",
+            greeting_name=user.first_name,
+            body_text=(
+                "We received a request to reset the password for your Bookly "
+                "account. Use the button below to choose a new password."
+            ),
+            action_label="Reset password",
+            action_url=str(reset_link),
+            footer_note=(
+                "This link expires in 60 minutes. If you did not request a "
+                "password reset, you can safely ignore this email; your "
+                "password will not change."
+            ),
+        )
         send_mail.delay(
             [str(user.email)],
             "Password reset",
-            (
-                "<p>Click the link below to reset your password.</p>"
-                f'<p><a href="{reset_link}">Reset your password</a></p>'
-            ),
+            reset_email,
         )
     
     return JSONResponse(

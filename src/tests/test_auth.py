@@ -63,11 +63,12 @@ def test_send_mail_queues_email(test_client, monkeypatch):
 
     assert response.status_code == 202
     assert response.json() == {"message": "Email task queued successfully."}
-    queue_email.assert_called_once_with(
-        ["reader@example.com"],
-        "Welcome to the app",
-        "<h1> Welcome to the app </h1>",
-    )
+    queue_email.assert_called_once()
+    recipients, subject, html = queue_email.call_args.args
+    assert recipients == ["reader@example.com"]
+    assert subject == "Welcome to Bookly"
+    assert "<!doctype html>" in html
+    assert "Thanks for being part of our community." in html
 
 
 def test_signup_creates_user_and_queues_verification_email(
@@ -115,6 +116,8 @@ def test_signup_creates_user_and_queues_verification_email(
     assert recipients == [user.email]
     assert subject == "Verify your email address"
     assert 'href="http://testserver/api/v1/users/verify/signed-token"' in html
+    assert "Hello Test," in html
+    assert "This link expires in 60 minutes." in html
 
 
 def test_signup_rejects_existing_email_without_creating_or_mailing(
@@ -391,6 +394,8 @@ def test_password_reset_request_does_not_reveal_account_existence(
         assert recipients == [user.email]
         assert subject == "Password reset"
         assert 'href="http://testserver/api/v1/users/password-reset-confirm/' in html
+        assert "Hello Test," in html
+        assert "your password will not change." in html
     else:
         create_token.assert_not_called()
         queue_email.assert_not_called()
