@@ -6,6 +6,7 @@ from pwdlib import PasswordHash
 from src.config import settings
 
 password_hash = PasswordHash.recommended()
+DUMMY_PASSWORD_HASH = password_hash.hash("bookly-dummy-user-password")
 
 ACCESS_TOKEN_EXPIRE = timedelta(minutes=30)
 REFRESH_TOKEN_EXPIRE = timedelta(days=7)

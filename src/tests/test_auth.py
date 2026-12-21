@@ -52,23 +52,13 @@ def assert_problem_response(response, status_code, error_code):
     assert body["instance"] == response.request.url.path
 
 
-def test_send_mail_queues_email(test_client, monkeypatch):
-    queue_email = Mock()
-    monkeypatch.setattr(auth_routers.send_mail, "delay", queue_email)
-
+def test_public_send_mail_endpoint_is_removed(test_client):
     response = test_client.post(
         "/api/v1/users/send_mail",
         json={"addresses": ["reader@example.com"]},
     )
 
-    assert response.status_code == 202
-    assert response.json() == {"message": "Email task queued successfully."}
-    queue_email.assert_called_once()
-    recipients, subject, html = queue_email.call_args.args
-    assert recipients == ["reader@example.com"]
-    assert subject == "Welcome to Bookly"
-    assert "<!doctype html>" in html
-    assert "Thanks for being part of our community." in html
+    assert response.status_code == 404
 
 
 def test_signup_creates_user_and_queues_verification_email(
@@ -254,6 +244,12 @@ def test_login_returns_access_and_refresh_tokens(
         "refresh_token": "refresh-token",
         "user": {"email": user.email, "uid": str(user.uid)},
     }
+    consume_rate_limits = auth_routers.consume_rate_limit_buckets
+    consume_rate_limits.assert_awaited_once()
+    login_buckets, login_window = consume_rate_limits.await_args.args
+    assert [limit for _, limit in login_buckets] == [5, 30]
+    assert all(user.email not in key for key, _ in login_buckets)
+    assert login_window == 15 * 60
     verify_password.assert_called_once_with("secure-password", user.password_hash)
     assert create_token.call_args_list == [
         call(user_id=str(user.uid), role=user.role),
@@ -265,7 +261,9 @@ def test_login_rejects_unknown_user(
     test_client, fake_user_service, monkeypatch
 ):
     fake_user_service.get_user_by_email.return_value = None
+    verify_password = Mock(return_value=False)
     create_token = Mock()
+    monkeypatch.setattr(auth_routers, "verify_password", verify_password)
     monkeypatch.setattr(auth_routers, "create_token", create_token)
 
     response = test_client.post(
@@ -273,7 +271,10 @@ def test_login_rejects_unknown_user(
         json={"email": "missing@example.com", "password": "secure-password"},
     )
 
-    assert_problem_response(response, 404, "USER_NOT_FOUND")
+    assert_problem_response(response, 401, "INVALID_CREDENTIALS")
+    verify_password.assert_called_once_with(
+        "secure-password", auth_routers.DUMMY_PASSWORD_HASH
+    )
     create_token.assert_not_called()
 
 
@@ -295,6 +296,36 @@ def test_login_rejects_incorrect_password(
     assert_problem_response(response, 401, "INVALID_CREDENTIALS")
     verify_password.assert_called_once_with("wrong-password", user.password_hash)
     create_token.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        (
+            "/api/v1/users/login",
+            {"email": "test@example.com", "password": "secure-password"},
+        ),
+        (
+            "/api/v1/users/password-reset-request",
+            {"email": "test@example.com"},
+        ),
+    ],
+)
+def test_auth_endpoints_return_429_when_rate_limited(
+    test_client, fake_user_service, monkeypatch, path, payload
+):
+    consume_rate_limits = AsyncMock(return_value=900)
+    monkeypatch.setattr(
+        auth_routers, "consume_rate_limit_buckets", consume_rate_limits
+    )
+
+    response = test_client.post(path, json=payload)
+
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "900"
+    assert "Too many" in response.json()["detail"]
+    fake_user_service.get_user_by_email.assert_not_awaited()
+    consume_rate_limits.assert_awaited_once()
 
 
 def test_refresh_token_issues_access_token(test_client, test_app, monkeypatch):
@@ -386,6 +417,12 @@ def test_password_reset_request_does_not_reveal_account_existence(
             "will be sent."
         )
     }
+    consume_rate_limits = auth_routers.consume_rate_limit_buckets
+    consume_rate_limits.assert_awaited_once()
+    reset_buckets, reset_window = consume_rate_limits.await_args.args
+    assert [limit for _, limit in reset_buckets] == [3, 10]
+    assert all("test@example.com" not in key for key, _ in reset_buckets)
+    assert reset_window == 60 * 60
     if user_exists:
         create_token.assert_called_once_with(
             {"email": user.email, "purpose": "password_reset"}

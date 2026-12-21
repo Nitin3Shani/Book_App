@@ -36,10 +36,6 @@ class UserBooksModel(UserModel):
     reviews: List[ReviewModel] = Field(default_factory=list)
 
 
-class EmailModel(BaseModel):
-    addresses: List[EmailStr]   
-
-
 class PasswordResetRequestModel(BaseModel):
     email: EmailStr
 

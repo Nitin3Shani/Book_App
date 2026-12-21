@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Request, status
+import hashlib
+import hmac
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import User
@@ -7,7 +10,6 @@ from .schemas import (
     UserModel,
     UserLoginModel,
     UserBooksModel,
-    EmailModel,
     PasswordResetRequestModel,
     PasswordResetConfirm,
 )
@@ -19,31 +21,50 @@ from .utils import (
     decode_token,
     verify_password,
     hash_password,
+    DUMMY_PASSWORD_HASH,
 )
 from src.celery_tasks import send_mail
 from src.mail import render_email
 from .dependencies import refresh_token_bearer, access_token_bearer, get_current_user, role_checker
 from src.db.main import get_session
-from src.db.redis_client import add_jti_to_blocklist
+from src.db.redis_client import add_jti_to_blocklist, consume_rate_limit_buckets
+from src.config import settings
 from typing import Annotated
-from src.errors import InvalidCredentials, InvalidToken, UserAlreadyExists, UserNotFound
+from src.errors import InvalidCredentials, InvalidToken, UserAlreadyExists
 
 auth_router = APIRouter()
 user_service = UserService()
 
-@auth_router.post("/send_mail", status_code=status.HTTP_202_ACCEPTED)
-async def sending_mail(emails: EmailModel):
-    mails = emails.addresses
-    subject = "Welcome to Bookly"
-    html = render_email(
-        preheader="Welcome to Bookly. We're glad you're here.",
-        heading="Welcome to Bookly",
-        greeting_name="there",
-        body_text="Thanks for being part of our community. We're glad you're here.",
-        footer_note="If you were not expecting this email, you can safely ignore it.",
+
+async def enforce_auth_rate_limit(
+    request: Request,
+    email: str,
+    *,
+    key_prefix: str,
+    email_limit: int,
+    ip_limit: int,
+    window_seconds: int,
+    detail: str,
+) -> None:
+    client_ip = request.client.host if request.client is not None else "unknown"
+    secret = settings.JWT_SECRET.encode()
+    email_hash = hmac.new(
+        secret, email.strip().casefold().encode(), hashlib.sha256
+    ).hexdigest()
+    ip_hash = hmac.new(secret, client_ip.encode(), hashlib.sha256).hexdigest()
+    retry_after = await consume_rate_limit_buckets(
+        [
+            (f"auth-rate-limit:{key_prefix}:email:{email_hash}", email_limit),
+            (f"auth-rate-limit:{key_prefix}:ip:{ip_hash}", ip_limit),
+        ],
+        window_seconds,
     )
-    send_mail.delay(mails, subject, html)
-    return {"message": "Email task queued successfully."}
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=detail,
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 @auth_router.post("/signup", status_code=status.HTTP_201_CREATED)
@@ -116,14 +137,29 @@ async def verify_user(
 
 
 @auth_router.post('/login')
-async def login_user(login_data: UserLoginModel, db: Annotated[AsyncSession, Depends(get_session)]):
+async def login_user(
+    login_data: UserLoginModel,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_session)],
+):
     email = login_data.email
     password = login_data.password
+
+    await enforce_auth_rate_limit(
+        request,
+        str(email),
+        key_prefix="login",
+        email_limit=5,
+        ip_limit=30,
+        window_seconds=15 * 60,
+        detail="Too many login attempts. Please try again later.",
+    )
 
     user = await user_service.get_user_by_email(email = email, session= db)
 
     if user is None:
-        raise UserNotFound()
+        verify_password(password, DUMMY_PASSWORD_HASH)
+        raise InvalidCredentials()
 
     password_valid = verify_password(password, user.password_hash)
 
@@ -187,6 +223,16 @@ async def password_reset(
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     email = email_data.email
+
+    await enforce_auth_rate_limit(
+        request,
+        str(email),
+        key_prefix="password-reset",
+        email_limit=3,
+        ip_limit=10,
+        window_seconds=60 * 60,
+        detail="Too many password reset requests. Please try again later.",
+    )
 
     user = await user_service.get_user_by_email(email=str(email), session=db)
     if user is not None:

@@ -24,6 +24,15 @@ def fake_session():
     return session
 
 
+@pytest.fixture(autouse=True)
+def allow_auth_rate_limit_requests(monkeypatch):
+    monkeypatch.setattr(
+        auth_routers,
+        "consume_rate_limit_buckets",
+        AsyncMock(return_value=0),
+    )
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
