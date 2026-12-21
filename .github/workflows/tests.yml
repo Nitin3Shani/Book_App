@@ -31,6 +31,7 @@ jobs:
       JWT_SECRET: bookly-test-only-jwt-secret-32-bytes-min
       JWT_ALGORITHM: HS256
       DOMAIN: localhost
+      MAIL_FROM: ci@example.com
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
