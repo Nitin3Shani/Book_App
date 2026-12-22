@@ -41,7 +41,7 @@ async def home():
 
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["localhost", "127.0.0.1", settings.DOMAIN],
+    allowed_hosts=["localhost", "bookish-tbs7.onrender.com", settings.DOMAIN],
 )
 app.add_middleware(
     CORSMiddleware,
