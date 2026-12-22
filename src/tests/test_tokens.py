@@ -1,18 +1,25 @@
 from datetime import timedelta
 from uuid import UUID
 from unittest.mock import AsyncMock
+from types import SimpleNamespace
 
 import pytest
 
 from src.auth import dependencies as auth_dependencies
 from src.auth import utils as auth_utils
+from src.errors import InvalidToken
 
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 
 def test_access_token_contains_subject_role_and_expiration():
-    token = auth_utils.create_token(user_id=str(USER_ID), role="user")
+    token = auth_utils.create_token(
+        user_id=str(USER_ID),
+        role="user",
+        session_id="shared-session-id",
+        token_version=3,
+    )
     claims = auth_utils.decode_token(token)
 
     assert claims is not None
@@ -20,6 +27,9 @@ def test_access_token_contains_subject_role_and_expiration():
     assert claims["role"] == "user"
     assert claims["type"] == "access"
     assert claims["jti"]
+    assert claims["sid"] == "shared-session-id"
+    assert claims["ver"] == 3
+    assert claims["session_exp"] > claims["exp"]
     assert claims["exp"] > claims["iat"]
 
 
@@ -78,6 +88,9 @@ def test_access_endpoint_rejects_refresh_token(
     monkeypatch.setattr(
         auth_dependencies, "token_in_blocklist", AsyncMock(return_value=False)
     )
+    monkeypatch.setattr(
+        auth_dependencies, "session_is_revoked", AsyncMock(return_value=False)
+    )
     refresh_token = auth_utils.create_token(str(USER_ID), refresh=True)
 
     response = book_client.get(
@@ -92,6 +105,9 @@ def test_access_endpoint_rejects_refresh_token(
 def test_refresh_endpoint_rejects_access_token(test_client, monkeypatch):
     monkeypatch.setattr(
         auth_dependencies, "token_in_blocklist", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        auth_dependencies, "session_is_revoked", AsyncMock(return_value=False)
     )
     access_token = auth_utils.create_token(str(USER_ID))
 
@@ -122,3 +138,44 @@ def test_revoked_access_token_is_rejected(
     assert claims is not None
     token_in_blocklist.assert_awaited_once_with(claims["jti"])
     fake_book_service.get_book.assert_not_awaited()
+
+
+def test_revoked_session_access_token_is_rejected(
+    book_client, fake_book_service, monkeypatch
+):
+    monkeypatch.setattr(
+        auth_dependencies, "token_in_blocklist", AsyncMock(return_value=False)
+    )
+    session_is_revoked = AsyncMock(return_value=True)
+    monkeypatch.setattr(
+        auth_dependencies, "session_is_revoked", session_is_revoked
+    )
+    access_token = auth_utils.create_token(str(USER_ID), session_id="revoked-session")
+
+    response = book_client.get(
+        f"/api/v1/books/{USER_ID}",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error_code"] == "INVALID_TOKEN"
+    session_is_revoked.assert_awaited_once_with("revoked-session")
+    fake_book_service.get_book.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_current_user_rejects_token_from_before_password_reset(
+    anyio_backend, monkeypatch
+):
+    user = SimpleNamespace(uid=USER_ID, token_version=2)
+    get_user = AsyncMock(return_value=user)
+    monkeypatch.setattr(auth_dependencies.userservice, "get_user_by_uid", get_user)
+    session = object()
+
+    with pytest.raises(InvalidToken):
+        await auth_dependencies.get_current_user(
+            {"sub": str(USER_ID), "ver": 1},
+            session,
+        )
+
+    get_user.assert_awaited_once_with(USER_ID, session)

@@ -1,5 +1,7 @@
 import hashlib
 import hmac
+import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -22,12 +24,17 @@ from .utils import (
     verify_password,
     hash_password,
     DUMMY_PASSWORD_HASH,
+    MAX_SESSION_DURATION,
 )
 from src.celery_tasks import send_mail
 from src.mail import render_email
 from .dependencies import refresh_token_bearer, access_token_bearer, get_current_user, role_checker
 from src.db.main import get_session
-from src.db.redis_client import add_jti_to_blocklist, consume_rate_limit_buckets
+from src.db.redis_client import (
+    consume_rate_limit_buckets,
+    consume_jti_once,
+    revoke_session,
+)
 from src.config import settings
 from typing import Annotated
 from src.errors import InvalidCredentials, InvalidToken, UserAlreadyExists
@@ -166,15 +173,23 @@ async def login_user(
     if not password_valid:
         raise InvalidCredentials()
 
+    session_id = str(uuid.uuid4())
+    session_expires_at = datetime.now(timezone.utc) + MAX_SESSION_DURATION
     access_token = create_token(
         user_id= str(user.uid),
-        role = user.role
+        role=user.role,
+        session_id=session_id,
+        token_version=user.token_version,
+        session_expires_at=session_expires_at,
     )
 
     refresh_token = create_token(
         user_id= str(user.uid),
-        role = user.role,
-        refresh= True,
+        role=user.role,
+        refresh=True,
+        session_id=session_id,
+        token_version=user.token_version,
+        session_expires_at=session_expires_at,
     )
 
     return JSONResponse(
@@ -191,12 +206,50 @@ async def login_user(
 
 
 @auth_router.get('/refresh_token')
-async def get_new_access_token(token_details: dict = Depends(refresh_token_bearer)):
+async def get_new_access_token(
+    token_details: Annotated[dict, Depends(refresh_token_bearer)],
+    db: Annotated[AsyncSession, Depends(get_session)],
+):
     user_id = token_details["sub"]
+    user = await user_service.get_user_by_uid(uuid.UUID(user_id), db)
+    if user is None or token_details["ver"] != user.token_version:
+        raise InvalidToken()
 
-    new_access_token = create_token(user_id=user_id)
+    now = datetime.now(timezone.utc)
+    session_expires_at = datetime.fromtimestamp(
+        token_details["session_exp"], tz=timezone.utc
+    )
+    if session_expires_at <= now:
+        raise InvalidToken()
 
-    return JSONResponse(content={"access_token": new_access_token})
+    refresh_token_consumed = await consume_jti_once(
+        token_details["jti"],
+        expires_in=max(1, int(token_details["exp"] - now.timestamp())),
+    )
+    if not refresh_token_consumed:
+        raise InvalidToken()
+    new_access_token = create_token(
+        user_id=user_id,
+        role=user.role,
+        session_id=token_details["sid"],
+        token_version=user.token_version,
+        session_expires_at=session_expires_at,
+    )
+    new_refresh_token = create_token(
+        user_id=user_id,
+        role=user.role,
+        refresh=True,
+        session_id=token_details["sid"],
+        token_version=user.token_version,
+        session_expires_at=session_expires_at,
+    )
+
+    return JSONResponse(
+        content={
+            "access_token": new_access_token,
+            "refresh_token": new_refresh_token,
+        }
+    )
 
 
 @auth_router.get("/me", response_model=UserBooksModel)
@@ -210,7 +263,7 @@ async def get_current_user(
 
 @auth_router.post("/logout")
 async def logout(token_data: dict = Depends(access_token_bearer)):
-    await add_jti_to_blocklist(token_data["jti"])
+    await revoke_session(token_data["sid"])
     return JSONResponse(
         content={"message": "Logged out successfully"},
         status_code=status.HTTP_200_OK,
@@ -293,5 +346,6 @@ async def reset_password(
         raise InvalidToken()
 
     user.password_hash = hash_password(password_data.new_password)
+    user.token_version += 1
     await db.commit()
     return {"message": "Password reset successfully."}

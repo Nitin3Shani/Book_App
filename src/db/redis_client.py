@@ -2,6 +2,7 @@ import redis.asyncio as aioredis
 from src.config import settings
 
 JTI_EXPIRY = 3600
+SESSION_EXPIRY = 30 * 24 * 60 * 60
 
 token_blocklist = aioredis.from_url(settings.REDIS_URL)
 RATE_LIMIT_SCRIPT = """
@@ -28,15 +29,42 @@ end
 return retry_after
 """
 
-async def add_jti_to_blocklist(jti: str) -> None:
+async def add_jti_to_blocklist(jti: str, expires_in: int = JTI_EXPIRY) -> None:
+    if expires_in <= 0:
+        raise ValueError("Blocklist expiry must be positive.")
     await token_blocklist.set(
         name=jti,
         value="",
-        ex=JTI_EXPIRY,
+        ex=expires_in,
     )
 
 async def token_in_blocklist(jti: str) -> bool:
     return await token_blocklist.exists(jti) == 1
+
+
+async def consume_jti_once(jti: str, expires_in: int) -> bool:
+    if expires_in <= 0:
+        raise ValueError("Blocklist expiry must be positive.")
+    return bool(
+        await token_blocklist.set(
+            name=jti,
+            value="",
+            ex=expires_in,
+            nx=True,
+        )
+    )
+
+
+async def revoke_session(session_id: str) -> None:
+    await token_blocklist.set(
+        name=f"revoked-session:{session_id}",
+        value="",
+        ex=SESSION_EXPIRY,
+    )
+
+
+async def session_is_revoked(session_id: str) -> bool:
+    return await token_blocklist.exists(f"revoked-session:{session_id}") == 1
 
 
 async def consume_rate_limit_buckets(

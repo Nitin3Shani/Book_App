@@ -78,6 +78,11 @@ async def postgres_client(postgres_session, monkeypatch):
         "token_in_blocklist",
         AsyncMock(return_value=False),
     )
+    monkeypatch.setattr(
+        auth_dependencies,
+        "session_is_revoked",
+        AsyncMock(return_value=False),
+    )
     async with AsyncClient(
         transport=ASGITransport(app=application),
         base_url="http://localhost",

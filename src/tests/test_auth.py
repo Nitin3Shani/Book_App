@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 from uuid import UUID
@@ -22,6 +22,7 @@ def make_user(**overrides):
         "first_name": "Test",
         "last_name": "User",
         "role": "user",
+        "token_version": 0,
         "is_verified": False,
         "created_at": CREATED_AT,
         "updated_at": CREATED_AT,
@@ -251,10 +252,16 @@ def test_login_returns_access_and_refresh_tokens(
     assert all(user.email not in key for key, _ in login_buckets)
     assert login_window == 15 * 60
     verify_password.assert_called_once_with("secure-password", user.password_hash)
-    assert create_token.call_args_list == [
-        call(user_id=str(user.uid), role=user.role),
-        call(user_id=str(user.uid), role=user.role, refresh=True),
-    ]
+    assert create_token.call_count == 2
+    access_args, refresh_args = create_token.call_args_list
+    assert access_args.kwargs["user_id"] == str(user.uid)
+    assert access_args.kwargs["role"] == user.role
+    assert access_args.kwargs["token_version"] == user.token_version
+    assert access_args.kwargs["session_id"]
+    assert refresh_args.kwargs == {
+        **access_args.kwargs,
+        "refresh": True,
+    }
 
 
 def test_login_rejects_unknown_user(
@@ -329,33 +336,108 @@ def test_auth_endpoints_return_429_when_rate_limited(
 
 
 def test_refresh_token_issues_access_token(test_client, test_app, monkeypatch):
-    test_app.dependency_overrides[auth_routers.refresh_token_bearer] = lambda: {
-        "sub": str(USER_ID)
+    token_details = {
+        "sub": str(USER_ID),
+        "jti": "old-refresh-jti",
+        "sid": "session-id",
+        "ver": 0,
+        "session_exp": int(
+            (datetime.now(timezone.utc) + timedelta(days=1)).timestamp()
+        ),
+        "exp": int((datetime.now(timezone.utc) + timedelta(hours=1)).timestamp()),
     }
-    create_token = Mock(return_value="new-access-token")
+    test_app.dependency_overrides[auth_routers.refresh_token_bearer] = (
+        lambda: token_details
+    )
+    user = make_user(is_verified=True)
+    monkeypatch.setattr(
+        auth_routers.user_service,
+        "get_user_by_uid",
+        AsyncMock(return_value=user),
+    )
+    consume_refresh_token = AsyncMock(return_value=True)
+    monkeypatch.setattr(auth_routers, "consume_jti_once", consume_refresh_token)
+    create_token = Mock(side_effect=["new-access-token", "new-refresh-token"])
     monkeypatch.setattr(auth_routers, "create_token", create_token)
 
     response = test_client.get("/api/v1/users/refresh_token")
 
     assert response.status_code == 200
-    assert response.json() == {"access_token": "new-access-token"}
-    create_token.assert_called_once_with(user_id=str(USER_ID))
+    assert response.json() == {
+        "access_token": "new-access-token",
+        "refresh_token": "new-refresh-token",
+    }
+    consume_refresh_token.assert_awaited_once()
+    assert consume_refresh_token.await_args.args == ("old-refresh-jti",)
+    assert consume_refresh_token.await_args.kwargs["expires_in"] > 0
+    assert create_token.call_count == 2
+    access_args, refresh_args = create_token.call_args_list
+    assert access_args.kwargs == {
+        "user_id": str(USER_ID),
+        "role": user.role,
+        "session_id": "session-id",
+        "token_version": 0,
+        "session_expires_at": datetime.fromtimestamp(
+            token_details["session_exp"],
+            tz=timezone.utc,
+        ),
+    }
+    assert refresh_args.kwargs == {
+        **access_args.kwargs,
+        "refresh": True,
+    }
+
+
+def test_refresh_token_replay_is_rejected(
+    test_client, test_app, monkeypatch
+):
+    token_details = {
+        "sub": str(USER_ID),
+        "jti": "already-used-refresh-jti",
+        "sid": "session-id",
+        "ver": 0,
+        "session_exp": int(
+            (datetime.now(timezone.utc) + timedelta(days=1)).timestamp()
+        ),
+        "exp": int((datetime.now(timezone.utc) + timedelta(hours=1)).timestamp()),
+    }
+    test_app.dependency_overrides[auth_routers.refresh_token_bearer] = (
+        lambda: token_details
+    )
+    user = make_user(is_verified=True)
+    monkeypatch.setattr(
+        auth_routers.user_service,
+        "get_user_by_uid",
+        AsyncMock(return_value=user),
+    )
+    monkeypatch.setattr(
+        auth_routers,
+        "consume_jti_once",
+        AsyncMock(return_value=False),
+    )
+    create_token = Mock()
+    monkeypatch.setattr(auth_routers, "create_token", create_token)
+
+    response = test_client.get("/api/v1/users/refresh_token")
+
+    assert_problem_response(response, 401, "INVALID_TOKEN")
+    create_token.assert_not_called()
 
 
 def test_logout_blocks_access_token(
     test_client, test_app, monkeypatch
 ):
     test_app.dependency_overrides[auth_routers.access_token_bearer] = lambda: {
-        "jti": "token-id"
+        "sid": "session-id"
     }
-    add_to_blocklist = AsyncMock()
-    monkeypatch.setattr(auth_routers, "add_jti_to_blocklist", add_to_blocklist)
+    revoke_session = AsyncMock()
+    monkeypatch.setattr(auth_routers, "revoke_session", revoke_session)
 
     response = test_client.post("/api/v1/users/logout")
 
     assert response.status_code == 200
     assert response.json() == {"message": "Logged out successfully"}
-    add_to_blocklist.assert_awaited_once_with("token-id")
+    revoke_session.assert_awaited_once_with("session-id")
 
 
 def test_me_returns_details_for_verified_user(
@@ -506,6 +588,7 @@ def test_password_reset_confirmation_updates_password_and_commits(
     assert response.json() == {"message": "Password reset successfully."}
     hash_password.assert_called_once_with("new-password")
     assert user.password_hash == "new-hash"
+    assert user.token_version == 1
     fake_session.commit.assert_awaited_once()
 
 

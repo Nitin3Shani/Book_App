@@ -4,7 +4,7 @@ from fastapi import HTTPException, Request, status, Depends
 from fastapi.security import HTTPBearer
 from fastapi.security.http import HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.db.redis_client import token_in_blocklist
+from src.db.redis_client import session_is_revoked, token_in_blocklist
 from src.db.main import get_session
 from .service import UserService
 from .utils import decode_token
@@ -44,6 +44,8 @@ class TokenBearer(HTTPBearer):
 
         if await token_in_blocklist(token_data["jti"]):
             raise InvalidToken()
+        if await session_is_revoked(token_data["sid"]):
+            raise InvalidToken()
         
         return token_data
 
@@ -72,6 +74,9 @@ async def get_current_user(token_details: Annotated[dict, Depends(access_token_b
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if token_details["ver"] != user.token_version:
+        raise InvalidToken()
 
     return user
 
