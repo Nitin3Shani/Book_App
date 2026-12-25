@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     JWT_SECRET: str
     JWT_ALGORITHM: str
     DOMAIN: str
+    FRONTEND_URL: str = "http://localhost:3000"
     REDIS_URL: str = "redis://localhost:6379/0"
     MAIL_USERNAME: str = ""
     MAIL_PASSWORD: str = ""

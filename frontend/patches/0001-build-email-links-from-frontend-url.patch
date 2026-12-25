@@ -1,0 +1,89 @@
+From b7e987515fd0fb961877f06dd9ff5a3c16613013 Mon Sep 17 00:00:00 2001
+From: Bookly Dev <dev@example.com>
+Date: Thu, 24 Dec 2026 13:17:14 +0000
+Subject: [PATCH] Build email links from FRONTEND_URL
+
+---
+ src/auth/routers.py    | 9 ++++++---
+ src/config.py          | 1 +
+ src/tests/test_auth.py | 4 ++--
+ 3 files changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/src/auth/routers.py b/src/auth/routers.py
+index 7b1d347..0d2e3ba 100644
+--- a/src/auth/routers.py
++++ b/src/auth/routers.py
+@@ -43,6 +43,10 @@ auth_router = APIRouter()
+ user_service = UserService()
+ 
+ 
++def frontend_link(path: str) -> str:
++    return f"{settings.FRONTEND_URL.rstrip('/')}/{path.lstrip('/')}"
++
++
+ async def enforce_auth_rate_limit(
+     request: Request,
+     email: str,
+@@ -77,7 +81,6 @@ async def enforce_auth_rate_limit(
+ @auth_router.post("/signup", status_code=status.HTTP_201_CREATED)
+ async def create_user_account(
+     user_data: UserCreateModel,
+-    request: Request,
+     db: Annotated[AsyncSession, Depends(get_session)],
+ ):
+     email = user_data.email
+@@ -92,7 +95,7 @@ async def create_user_account(
+     token = create_url_safe_token(
+         {"email": str(new_user.email), "purpose": "email_verification"}
+     )
+-    verification_link = request.url_for("verify_user", token=token)
++    verification_link = frontend_link(f"/verify/{token}")
+     verification_email = render_email(
+         preheader="One quick step to finish setting up your Bookly account.",
+         heading="Verify your email address",
+@@ -292,7 +295,7 @@ async def password_reset(
+         token = create_url_safe_token(
+             {"email": str(user.email), "purpose": "password_reset"}
+         )
+-        reset_link = request.url_for("reset_password", token=token)
++        reset_link = frontend_link(f"/reset-password/{token}")
+         reset_email = render_email(
+             preheader="Use the secure link to reset your Bookly password.",
+             heading="Reset your password",
+diff --git a/src/config.py b/src/config.py
+index e506e79..7cfeed5 100644
+--- a/src/config.py
++++ b/src/config.py
+@@ -9,6 +9,7 @@ class Settings(BaseSettings):
+     JWT_SECRET: str
+     JWT_ALGORITHM: str
+     DOMAIN: str
++    FRONTEND_URL: str = "http://localhost:3000"
+     REDIS_URL: str = "redis://localhost:6379/0"
+     MAIL_USERNAME: str = ""
+     MAIL_PASSWORD: str = ""
+diff --git a/src/tests/test_auth.py b/src/tests/test_auth.py
+index 69ca9b1..50ccd6f 100644
+--- a/src/tests/test_auth.py
++++ b/src/tests/test_auth.py
+@@ -106,7 +106,7 @@ def test_signup_creates_user_and_queues_verification_email(
+     recipients, subject, html = queue_email.call_args.args
+     assert recipients == [user.email]
+     assert subject == "Verify your email address"
+-    assert 'href="http://testserver/api/v1/users/verify/signed-token"' in html
++    assert 'href="http://localhost:3000/verify/signed-token"' in html
+     assert "Hello Test," in html
+     assert "This link expires in 60 minutes." in html
+ 
+@@ -512,7 +512,7 @@ def test_password_reset_request_does_not_reveal_account_existence(
+         recipients, subject, html = queue_email.call_args.args
+         assert recipients == [user.email]
+         assert subject == "Password reset"
+-        assert 'href="http://testserver/api/v1/users/password-reset-confirm/' in html
++        assert 'href="http://localhost:3000/reset-password/' in html
+         assert "Hello Test," in html
+         assert "your password will not change." in html
+     else:
+-- 
+2.50.1
+
