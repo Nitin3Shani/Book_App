@@ -117,9 +117,9 @@ async def test_auth_book_and_review_lifecycle_with_postgres(
     queue_email.assert_called_once()
 
     verification_html = queue_email.call_args.args[2]
-    match = re.search(r'href="([^"]+/api/v1/users/verify/([^"]+))"', verification_html)
+    match = re.search(r'href="[^"]+/verify/([^"]+)"', verification_html)
     assert match is not None
-    verification_response = await postgres_client.get(match.group(1))
+    verification_response = await postgres_client.get(f"/api/v1/users/verify/{match.group(1)}")
     assert verification_response.status_code == 201
     assert verification_response.json() == {
         "message": "Email address verified successfully."
@@ -132,12 +132,12 @@ async def test_auth_book_and_review_lifecycle_with_postgres(
     assert reset_request_response.status_code == 200
     reset_html = queue_email.call_args.args[2]
     reset_match = re.search(
-        r'href="([^"]+/api/v1/users/password-reset-confirm/([^"]+))"',
+        r'href="[^"]+/reset-password/([^"]+)"',
         reset_html,
     )
     assert reset_match is not None
     reset_response = await postgres_client.post(
-        reset_match.group(1),
+        f"/api/v1/users/password-reset-confirm/{reset_match.group(1)}",
         json={
             "new_password": "updated-integration-password",
             "confirm_new_password": "updated-integration-password",
