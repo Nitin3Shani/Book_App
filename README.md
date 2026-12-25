@@ -233,4 +233,4 @@ Email links currently point at frontend routes once the patch in `frontend/patch
 
 ## License
 
-No license file is included in this repository.
+[MIT](LICENSE) © Nitin3Shani
