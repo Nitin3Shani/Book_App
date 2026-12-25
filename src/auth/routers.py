@@ -43,6 +43,10 @@ auth_router = APIRouter()
 user_service = UserService()
 
 
+def frontend_link(path: str) -> str:
+    return f"{settings.FRONTEND_URL.rstrip('/')}/{path.lstrip('/')}"
+
+
 async def enforce_auth_rate_limit(
     request: Request,
     email: str,
@@ -77,7 +81,6 @@ async def enforce_auth_rate_limit(
 @auth_router.post("/signup", status_code=status.HTTP_201_CREATED)
 async def create_user_account(
     user_data: UserCreateModel,
-    request: Request,
     db: Annotated[AsyncSession, Depends(get_session)],
 ):
     email = user_data.email
@@ -92,7 +95,7 @@ async def create_user_account(
     token = create_url_safe_token(
         {"email": str(new_user.email), "purpose": "email_verification"}
     )
-    verification_link = request.url_for("verify_user", token=token)
+    verification_link = frontend_link(f"/verify/{token}")
     verification_email = render_email(
         preheader="One quick step to finish setting up your Bookly account.",
         heading="Verify your email address",
@@ -292,7 +295,7 @@ async def password_reset(
         token = create_url_safe_token(
             {"email": str(user.email), "purpose": "password_reset"}
         )
-        reset_link = request.url_for("reset_password", token=token)
+        reset_link = frontend_link(f"/reset-password/{token}")
         reset_email = render_email(
             preheader="Use the secure link to reset your Bookly password.",
             heading="Reset your password",

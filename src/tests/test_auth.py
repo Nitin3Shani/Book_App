@@ -106,7 +106,7 @@ def test_signup_creates_user_and_queues_verification_email(
     recipients, subject, html = queue_email.call_args.args
     assert recipients == [user.email]
     assert subject == "Verify your email address"
-    assert 'href="http://testserver/api/v1/users/verify/signed-token"' in html
+    assert 'href="http://localhost:3000/verify/signed-token"' in html
     assert "Hello Test," in html
     assert "This link expires in 60 minutes." in html
 
@@ -512,7 +512,7 @@ def test_password_reset_request_does_not_reveal_account_existence(
         recipients, subject, html = queue_email.call_args.args
         assert recipients == [user.email]
         assert subject == "Password reset"
-        assert 'href="http://testserver/api/v1/users/password-reset-confirm/' in html
+        assert 'href="http://localhost:3000/reset-password/' in html
         assert "Hello Test," in html
         assert "your password will not change." in html
     else:
