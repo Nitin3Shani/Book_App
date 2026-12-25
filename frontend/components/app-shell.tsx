@@ -14,6 +14,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuGroup,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { fullName, initials } from '@/lib/format'
@@ -51,10 +52,12 @@ function UserMenu({ user }: { user: User }) {
         {initials(user.first_name, user.last_name)}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel className="flex flex-col gap-0.5 px-2 py-1.5">
-          <span className="text-sm font-medium text-foreground">{name}</span>
-          <span className="text-xs font-normal text-muted-foreground">@{user.username}</span>
-        </DropdownMenuLabel>
+      <DropdownMenuGroup>
+          <DropdownMenuLabel className="flex flex-col gap-0.5 px-2 py-1.5">
+            <span className="text-sm font-medium text-foreground">{name}</span>
+            <span className="text-xs font-normal text-muted-foreground">@{user.username}</span>
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="sm:hidden" onClick={() => router.push('/library')}>
           Library
